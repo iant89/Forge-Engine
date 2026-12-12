@@ -3216,3 +3216,15 @@ made by `tools/bake-mola-atlas.mjs` from the 2.1 GB USGS 463 m GeoTIFF — not r
   (`tests/scene/ecs.test.ts` pins it).
 - Code that adds `new Transform()` itself and sets the pose on the component inside a system can still hit this; pose
   through `entity.transform` / `world.setTRS` instead.
+
+## 2026-12-12 — City Streets demo (`examples/src/scenes/city*.ts`, `serviceTruck.ts`)
+
+- Traffic overlap soak (60 cars × 10 min × 3 seeds) only reached zero after four fixes in `cityTraffic.ts`: left-turners
+  must count oncoming cars that are *holding* (not just moving), the gap check must be time-based, straight cars yield
+  to a left-turner already in the box, and forced edge turns keep their lane (dual turn lane). A distance gap alone let
+  slow left-turners get hit.
+- Scaling mesh detail: `roundedBoxSource` corner segments cost quadratically, so a single multiplier jumps (2.2 → 2.25
+  gave 3.19× → 4.10× triangles). `serviceTruck.ts` caps box corners at 2× (`boxSeg`) and scales lofts/revolves linearly
+  (`seg`); `TRUCK_DETAIL = 2.75` gives 3.51× (29,176 → 102,450 tris). A test pins the ratio.
+- Browser screenshots: SwiftShader at 2× DPR times out on this scene; 1400×840 at 1× with a 180 s timeout works. Editing
+  a file mid-run triggers a Vite reload and "Execution context was destroyed".

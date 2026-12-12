@@ -68,6 +68,7 @@ import { buildAlpineRescueScene, type AlpineRescueSceneHandle } from "./scenes/a
 import { buildAmazonRiverScene, type AmazonRiverSceneHandle } from "./scenes/amazonRiverScene.js";
 import { buildMarsOrbitScene, type MarsOrbitHandle } from "./scenes/marsOrbitScene.js";
 import { buildMarsDustStormScene, type MarsDustStormHandle } from "./scenes/marsDustStormScene.js";
+import { buildCityDriveScene, type CityCameraMode, type CitySceneHandle } from "./scenes/cityDriveScene.js";
 import { OFFROAD_WEATHER_NAMES, buildOffroadHillScene, type OffroadSceneHandle, type OffroadWeather } from "./scenes/offroadHillScene.js";
 import { buildScriptingScene, type ScriptingSceneHandle } from "./scenes/scriptingScene.js";
 import { buildUIShowcaseScene, type UIShowcaseHandle } from "./scenes/uiShowcaseScene.js";
@@ -357,8 +358,9 @@ async function main(): Promise<void> {
     activeSceneName = name;
     diagnosticScene = name;
     // Scene-specific touch surfaces are driven by the same action callbacks as keyboard input.
-    document.body.classList.toggle("scene-vehicle", name === "vehicle" || name === "mars-showcase" || name === "rover-course" || name === "alpine-rescue" || name === "amazon-river" || name === "mars-dust-storm" || name === "offroad");
+    document.body.classList.toggle("scene-vehicle", name === "vehicle" || name === "mars-showcase" || name === "rover-course" || name === "alpine-rescue" || name === "amazon-river" || name === "mars-dust-storm" || name === "offroad" || name === "city");
     document.body.classList.toggle("scene-offroad", name === "offroad");
+    document.body.classList.toggle("scene-city", name === "city");
     document.body.classList.toggle("scene-amazon", name === "amazon-river");
     document.body.classList.toggle("scene-mars", name === "mars-showcase");
     document.body.classList.toggle("scene-mars-generator", name === "mars-generator");
@@ -458,6 +460,21 @@ async function main(): Promise<void> {
       const weatherParam = new URLSearchParams(window.location.search).get("weather");
       const weather = OFFROAD_WEATHER_NAMES.find((w) => w === weatherParam);
       currentHandle = buildOffroadHillScene(engine, { deviceTier: tier, weather });
+    } else if (name === "city") {
+      // City Streets: `?tier=` forces the device tier (traffic, shadows); `?seed=` replays a traffic + finish layout.
+      const query = new URLSearchParams(window.location.search);
+      const forced = query.get("tier");
+      const tier =
+        forced === "low" || forced === "medium" || forced === "high"
+          ? forced
+          : classifyDeviceTier(readDeviceCapabilityHints(undefined, engine.gpu.adapter as unknown as Parameters<typeof readDeviceCapabilityHints>[1])).tier;
+      const seedParam = Number(query.get("seed"));
+      const trafficParam = Number(query.get("traffic"));
+      currentHandle = buildCityDriveScene(engine, {
+        deviceTier: tier,
+        seed: query.get("seed") !== null && Number.isFinite(seedParam) ? seedParam >>> 0 : undefined,
+        traffic: query.get("traffic") !== null && Number.isFinite(trafficParam) ? Math.max(0, Math.min(120, Math.floor(trafficParam))) : undefined,
+      });
     } else if (name === "mars-orbit") {
       // fe-39: `?tier=` forces the device tier; `?ls=` the starting season; `?touchdiag=1` opens the diagnostics.
       // fe-40: `?mola=phone|tablet|desktop|off` selects the real MOLA elevation atlas (default: by tier and device).
@@ -1113,6 +1130,29 @@ async function main(): Promise<void> {
     },
     /** Phase 18: Beacon Defense game state (score, wave, beacon, script stats) while that scene is loaded. */
     scriptingState: () => (activeSceneName === "scripting" ? (currentHandle as ScriptingSceneHandle | null)?.state() ?? null : null),
+    /** City Streets run snapshot (timer, penalties, finish, traffic); null on other scenes. */
+    cityState: () => (activeSceneName === "city" ? (currentHandle as CitySceneHandle | null)?.snapshot() ?? null : null),
+    /** City Streets gate/screenshot hook: place the truck, pick a camera, optionally freeze the traffic. */
+    cityPlace: (x: number, z: number, yaw = 0, camera: CityCameraMode = "chase", pauseTraffic = false) => {
+      if (activeSceneName !== "city") return false;
+      const h = currentHandle as CitySceneHandle;
+      h.placeTruck(x, z, yaw);
+      h.setCameraMode(camera);
+      h.setTrafficPaused(pauseTraffic);
+      return true;
+    },
+    /** City Streets screenshot hook: a free camera from `eye` to `target`. */
+    cityLook: (eye: [number, number, number], target: [number, number, number]) => {
+      if (activeSceneName !== "city") return false;
+      (currentHandle as CitySceneHandle).lookAt(eye, target);
+      return true;
+    },
+    /** City Streets: start a new run (new finish line), seeded when given. */
+    cityNewRun: (seed?: number) => {
+      if (activeSceneName !== "city") return false;
+      (currentHandle as CitySceneHandle).newRun(seed);
+      return true;
+    },
     /** fe-37: off-road hill lap/camera snapshot while that scene is loaded. */
     offroadState: () => (activeSceneName === "offroad" ? (currentHandle as OffroadSceneHandle | null)?.snapshot() ?? null : null),
     /** fe-37 gate/screenshot hook: place the car at arc length `s` and pick a camera mode. */

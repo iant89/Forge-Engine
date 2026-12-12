@@ -28,6 +28,7 @@ export const DEMO_SCENE_NAMES = [
   "hurricane",
   "thaw",
   "offroad",
+  "city",
   "mars-orbit",
   "scripting",
   "ui",
@@ -63,6 +64,7 @@ export function resolveDemoSceneName(requestedScene: string | null): DemoSceneNa
     case "mars-dust-storm":
     case "hurricane":
     case "offroad":
+    case "city":
     case "thaw":
     case "mars-orbit":
     case "scripting":
@@ -74,6 +76,10 @@ export function resolveDemoSceneName(requestedScene: string | null): DemoSceneNa
     case "beacon-defense":
     case "scripts":
       return "scripting";
+    case "city-streets":
+    case "city-drive":
+    case "downtown":
+      return "city";
     case "offroad-hill":
     case "hillside":
       return "offroad";
