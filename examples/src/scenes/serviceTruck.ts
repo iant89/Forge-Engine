@@ -41,7 +41,19 @@ export interface ServiceTruckSpec {
   /** Distance from `vehicle.position` down to the hub at rest. */
   hubDrop: number;
   cgToFront: number;
+  /**
+   * Tessellation factor applied to every segment count and station spacing (1 = the original
+   * ≈ 29 k-triangle build). Defaults to {@link TRUCK_DETAIL}.
+   */
+  detail?: number;
 }
+
+/**
+ * Default truck detail: 3.5× the triangles of the original (detail 1) build — ≈ 102 k vs 29 k for the body
+ * plus four wheels — spent on smoother loft corners and arches, denser body stations, rounder tubes,
+ * wheels and lamps, and finer livery columns.
+ */
+export const TRUCK_DETAIL = 2.75;
 
 export interface ServiceTruckSources {
   body: {
@@ -93,6 +105,11 @@ function tyreProfile(radius: number, half: number): Array<{ radius: number; alon
 }
 
 export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSources {
+  const q = spec.detail ?? TRUCK_DETAIL;
+  /** Scale a tessellation count by the detail factor (never below the authored count). */
+  const seg = (n: number): number => Math.max(n, Math.round(n * q));
+  /** Rounded-box corners grow quadratically with segments, so their rounding is capped at 2× (finer is invisible). */
+  const boxSeg = (n: number): number => Math.max(n, Math.round(n * Math.min(q, 2)));
   const R = spec.wheelRadius;
   const hubY = -spec.hubDrop;
   const g = hubY - R;
@@ -137,12 +154,13 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
     stations.push({ z, halfWidth: half - nose * 0.04, yBottom: bottom, yTop: top, radius: radiusAt(z) });
   };
   const zs = new Set<number>([tailZ, tailZ + 0.04, cowlZ, frontZ - 0.12, frontZ - 0.05, frontZ]);
-  for (let z = tailZ + 0.2; z < frontZ - 0.15; z += 0.3) zs.add(Math.round(z * 1000) / 1000);
+  for (let z = tailZ + 0.2; z < frontZ - 0.15; z += 0.3 / q) zs.add(Math.round(z * 1000) / 1000);
   const inArch = (z: number): boolean => [zf, zr].some((wz) => Math.abs(z - wz) < archR + 0.02);
   const nearBedStep = (z: number): boolean => Math.abs(z - bedFrontZ) < 0.05;
   const base = [...zs].filter((z) => !inArch(z) && !nearBedStep(z));
   const archSamples: number[] = [];
-  for (const wz of [zf, zr]) for (let i = 0; i <= 16; i++) archSamples.push(wz + archR * Math.cos(Math.PI - (Math.PI * i) / 16));
+  const archN = seg(16);
+  for (const wz of [zf, zr]) for (let i = 0; i <= archN; i++) archSamples.push(wz + archR * Math.cos(Math.PI - (Math.PI * i) / archN));
   const all = [...base, ...archSamples].sort((a, b) => a - b);
   let bedStepDone = false;
   for (const z of all) {
@@ -165,7 +183,7 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
       push(z, top, archBottom(z));
     }
   }
-  const lowerBody = loftSource(stations, { cornerSegments: 4, label: "service-truck-lower-body" });
+  const lowerBody = loftSource(stations, { cornerSegments: seg(4), label: "service-truck-lower-body" });
 
   const paintB = new MeshBuilder();
   paintB.add(lowerBody);
@@ -173,14 +191,14 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
   const wallT = 0.07;
   const bedLen = bedFrontZ - tailZ;
   for (const s of [-1, 1]) {
-    paintB.add(roundedBoxSource({ width: wallT, height: railY - floorY + 0.02, depth: bedLen - 0.02, radius: 0.02, segments: 2 }), translate(s * (half - wallT / 2), (railY + floorY) / 2, (bedFrontZ + tailZ) / 2));
+    paintB.add(roundedBoxSource({ width: wallT, height: railY - floorY + 0.02, depth: bedLen - 0.02, radius: 0.02, segments: boxSeg(2) }), translate(s * (half - wallT / 2), (railY + floorY) / 2, (bedFrontZ + tailZ) / 2));
   }
-  paintB.add(roundedBoxSource({ width: 2 * half, height: railY - floorY + 0.02, depth: 0.08, radius: 0.02, segments: 2 }), translate(0, (railY + floorY) / 2, bedFrontZ - 0.04));
-  paintB.add(roundedBoxSource({ width: 2 * half - 0.02, height: railY - floorY + 0.36, depth: 0.08, radius: 0.025, segments: 2 }), translate(0, (railY + floorY - 0.34) / 2, tailZ + 0.04));
+  paintB.add(roundedBoxSource({ width: 2 * half, height: railY - floorY + 0.02, depth: 0.08, radius: 0.02, segments: boxSeg(2) }), translate(0, (railY + floorY) / 2, bedFrontZ - 0.04));
+  paintB.add(roundedBoxSource({ width: 2 * half - 0.02, height: railY - floorY + 0.36, depth: 0.08, radius: 0.025, segments: boxSeg(2) }), translate(0, (railY + floorY - 0.34) / 2, tailZ + 0.04));
   // Roof and cab pillars.
-  paintB.add(roundedBoxSource({ width: 1.86, height: 0.08, depth: 1.62, radius: 0.04, segments: 3 }), translate(0, roofY - 0.01, (0.42 + cabRearZ) / 2 - 0.02));
+  paintB.add(roundedBoxSource({ width: 1.86, height: 0.08, depth: 1.62, radius: 0.04, segments: boxSeg(3) }), translate(0, roofY - 0.01, (0.42 + cabRearZ) / 2 - 0.02));
   const pillar = (a: readonly [number, number, number], b: readonly [number, number, number], r: number): void => {
-    const t = tubeBetween(a, b, r, 6);
+    const t = tubeBetween(a, b, r, seg(6));
     paintB.add(t.source, t.transform);
   };
   for (const s of [-1, 1]) {
@@ -188,8 +206,8 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
     paintB.add(boxGeometrySource({ width: 0.05, height: roofY - beltY - 0.04, depth: 0.16 }), translate(s * 0.925, (roofY + beltY) / 2 - 0.02, cabRearZ + 0.06));
   }
   // Hood intake (raised blister at the leading edge) and a cowl panel.
-  paintB.add(roundedBoxSource({ width: 0.7, height: 0.07, depth: 0.42, radius: 0.025, segments: 2 }), translate(0, beltY + 0.0, frontZ - 0.42));
-  paintB.add(roundedBoxSource({ width: 1.7, height: 0.03, depth: 0.12, radius: 0.012, segments: 2 }), translate(0, beltY + 0.02, cowlZ + 0.05));
+  paintB.add(roundedBoxSource({ width: 0.7, height: 0.07, depth: 0.42, radius: 0.025, segments: boxSeg(2) }), translate(0, beltY + 0.0, frontZ - 0.42));
+  paintB.add(roundedBoxSource({ width: 1.7, height: 0.03, depth: 0.12, radius: 0.012, segments: boxSeg(2) }), translate(0, beltY + 0.02, cowlZ + 0.05));
   const paint = paintB.build("service-truck-paint");
 
   // ---------------------------------------------------------------- glass (one tinted greenhouse)
@@ -202,49 +220,49 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
     { z: cabRearZ + 0.05, halfWidth: gh, yBottom: beltY - 0.02, yTop: roofY - 0.03, radius: 0.07 },
     { z: cabRearZ, halfWidth: gh - 0.02, yBottom: beltY - 0.02, yTop: roofY - 0.06, radius: 0.06 },
   ];
-  const glass = loftSource(glassStations, { cornerSegments: 3, label: "service-truck-glass" });
+  const glass = loftSource(glassStations, { cornerSegments: seg(3), label: "service-truck-glass" });
 
   // ---------------------------------------------------------------- trim (black plastic)
   const trimB = new MeshBuilder();
   // The big grille: a framed black panel with three heavy horizontal bars.
-  trimB.add(roundedBoxSource({ width: 1.74, height: 0.66, depth: 0.12, radius: 0.03, segments: 2 }), translate(0, g + 0.99, frontZ - 0.02));
-  for (let i = 0; i < 3; i++) trimB.add(roundedBoxSource({ width: 1.62, height: 0.06, depth: 0.05, radius: 0.015, segments: 2 }), translate(0, g + 0.8 + i * 0.17, frontZ + 0.05));
-  trimB.add(roundedBoxSource({ width: 1.9, height: 0.16, depth: 0.1, radius: 0.03, segments: 2 }), translate(0, g + 1.3, frontZ - 0.02));
+  trimB.add(roundedBoxSource({ width: 1.74, height: 0.66, depth: 0.12, radius: 0.03, segments: boxSeg(2) }), translate(0, g + 0.99, frontZ - 0.02));
+  for (let i = 0; i < 3; i++) trimB.add(roundedBoxSource({ width: 1.62, height: 0.06, depth: 0.05, radius: 0.015, segments: boxSeg(2) }), translate(0, g + 0.8 + i * 0.17, frontZ + 0.05));
+  trimB.add(roundedBoxSource({ width: 1.9, height: 0.16, depth: 0.1, radius: 0.03, segments: boxSeg(2) }), translate(0, g + 1.3, frontZ - 0.02));
   // Lower valance, rear bumper end caps, B-pillars (black on the real truck), door handles and shut lines.
-  trimB.add(roundedBoxSource({ width: 1.8, height: 0.14, depth: 0.3, radius: 0.03, segments: 2 }), translate(0, g + 0.33, frontZ - 0.02));
+  trimB.add(roundedBoxSource({ width: 1.8, height: 0.14, depth: 0.3, radius: 0.03, segments: boxSeg(2) }), translate(0, g + 0.33, frontZ - 0.02));
   for (const s of [-1, 1]) {
     trimB.add(boxGeometrySource({ width: 0.03, height: roofY - beltY - 0.06, depth: 0.12 }), translate(s * 0.925, (roofY + beltY) / 2 - 0.03, bPillarZ));
     for (const z of [bPillarZ + 0.32, cabRearZ + 0.32]) {
-      trimB.add(roundedBoxSource({ width: 0.04, height: 0.04, depth: 0.2, radius: 0.012, segments: 2 }), translate(s * (half + 0.012), beltY - 0.12, z));
+      trimB.add(roundedBoxSource({ width: 0.04, height: 0.04, depth: 0.2, radius: 0.012, segments: boxSeg(2) }), translate(s * (half + 0.012), beltY - 0.12, z));
     }
     for (const z of [cowlZ - 0.05, bPillarZ, cabRearZ + 0.02]) trimB.add(boxGeometrySource({ width: 0.012, height: beltY - sillY - 0.12, depth: 0.012 }), translate(s * (half + 0.003), (beltY + sillY) / 2 + 0.02, z));
     // Tow mirrors: tall housings on twin arms.
-    trimB.add(roundedBoxSource({ width: 0.14, height: 0.36, depth: 0.2, radius: 0.03, segments: 2 }), translate(s * 1.24, beltY + 0.3, cowlZ - 0.18));
+    trimB.add(roundedBoxSource({ width: 0.14, height: 0.36, depth: 0.2, radius: 0.03, segments: boxSeg(2) }), translate(s * 1.24, beltY + 0.3, cowlZ - 0.18));
     for (const dy of [0.12, 0.44]) {
-      const arm = tubeBetween([s * 0.94, beltY + dy * 0.6, cowlZ - 0.1], [s * 1.18, beltY + dy, cowlZ - 0.18], 0.018, 6);
+      const arm = tubeBetween([s * 0.94, beltY + dy * 0.6, cowlZ - 0.1], [s * 1.18, beltY + dy, cowlZ - 0.18], 0.018, seg(6));
       trimB.add(arm.source, arm.transform);
     }
     // Black wheel-arch lips (thin, flush) so the white arches read against the tyres.
     for (const wz of [zf, zr]) {
-      const segs = 14;
+      const segs = seg(14);
       for (let k = 0; k < segs; k++) {
         const a0 = (Math.PI * k) / segs, a1 = (Math.PI * (k + 1)) / segs;
         const p0 = [s * (half + 0.005), hubY + archR * Math.sin(a0), wz + archR * Math.cos(a0)] as const;
         const p1 = [s * (half + 0.005), hubY + archR * Math.sin(a1), wz + archR * Math.cos(a1)] as const;
-        const t = tubeBetween(p0, p1, 0.022, 5);
+        const t = tubeBetween(p0, p1, 0.022, seg(5));
         trimB.add(t.source, t.transform);
       }
     }
   }
   // Rear step bumper core and receiver hitch.
-  trimB.add(roundedBoxSource({ width: 0.2, height: 0.1, depth: 0.3, radius: 0.02, segments: 2 }), translate(0, g + 0.43, tailZ - 0.2));
+  trimB.add(roundedBoxSource({ width: 0.2, height: 0.1, depth: 0.3, radius: 0.02, segments: boxSeg(2) }), translate(0, g + 0.43, tailZ - 0.2));
   const trim = trimB.build("service-truck-trim");
 
   // ---------------------------------------------------------------- chrome
   const chromeB = new MeshBuilder();
-  chromeB.add(roundedBoxSource({ width: 2.0, height: 0.3, depth: 0.34, radius: 0.08, segments: 3 }), translate(0, g + 0.56, frontZ + 0.04));
-  chromeB.add(roundedBoxSource({ width: 2.0, height: 0.26, depth: 0.3, radius: 0.07, segments: 3 }), translate(0, g + 0.58, tailZ - 0.1));
-  chromeB.add(roundedBoxSource({ width: 0.3, height: 0.1, depth: 0.04, radius: 0.02, segments: 2 }), translate(0, g + 1.0, frontZ + 0.06));
+  chromeB.add(roundedBoxSource({ width: 2.0, height: 0.3, depth: 0.34, radius: 0.08, segments: boxSeg(3) }), translate(0, g + 0.56, frontZ + 0.04));
+  chromeB.add(roundedBoxSource({ width: 2.0, height: 0.26, depth: 0.3, radius: 0.07, segments: boxSeg(3) }), translate(0, g + 0.58, tailZ - 0.1));
+  chromeB.add(roundedBoxSource({ width: 0.3, height: 0.1, depth: 0.04, radius: 0.02, segments: boxSeg(2) }), translate(0, g + 1.0, frontZ + 0.06));
   const chrome = chromeB.build("service-truck-chrome");
 
   // ---------------------------------------------------------------- underbody
@@ -256,42 +274,42 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
   const headB = new MeshBuilder();
   const headlamps: Array<readonly [number, number, number]> = [];
   for (const s of [-1, 1]) {
-    headB.add(roundedBoxSource({ width: 0.34, height: 0.13, depth: 0.06, radius: 0.025, segments: 2 }), translate(s * 0.73, g + 1.18, frontZ + 0.03));
+    headB.add(roundedBoxSource({ width: 0.34, height: 0.13, depth: 0.06, radius: 0.025, segments: boxSeg(2) }), translate(s * 0.73, g + 1.18, frontZ + 0.03));
     headlamps.push([s * 0.73, g + 1.18, frontZ + 0.08]);
   }
   const headlampsSrc = headB.build("service-truck-headlamps");
   const tailB = new MeshBuilder();
-  for (const s of [-1, 1]) tailB.add(roundedBoxSource({ width: 0.09, height: 0.46, depth: 0.08, radius: 0.02, segments: 2 }), translate(s * (half - 0.04), g + 1.08, tailZ - 0.01));
+  for (const s of [-1, 1]) tailB.add(roundedBoxSource({ width: 0.09, height: 0.46, depth: 0.08, radius: 0.02, segments: boxSeg(2) }), translate(s * (half - 0.04), g + 1.08, tailZ - 0.01));
   const tailLamps = tailB.build("service-truck-tail-lamps");
   const amberB = new MeshBuilder();
   for (const s of [-1, 1]) {
-    amberB.add(roundedBoxSource({ width: 0.3, height: 0.025, depth: 0.04, radius: 0.01, segments: 1 }), translate(s * 0.73, g + 1.095, frontZ + 0.04));
-    amberB.add(roundedBoxSource({ width: 0.05, height: 0.05, depth: 0.05, radius: 0.012, segments: 1 }), translate(s * 1.24, beltY + 0.12, cowlZ - 0.08));
+    amberB.add(roundedBoxSource({ width: 0.3, height: 0.025, depth: 0.04, radius: 0.01, segments: boxSeg(1) }), translate(s * 0.73, g + 1.095, frontZ + 0.04));
+    amberB.add(roundedBoxSource({ width: 0.05, height: 0.05, depth: 0.05, radius: 0.012, segments: boxSeg(1) }), translate(s * 1.24, beltY + 0.12, cowlZ - 0.08));
   }
   // Cab-roof clearance lamps (HD trucks carry five).
-  for (let k = -2; k <= 2; k++) amberB.add(roundedBoxSource({ width: 0.07, height: 0.03, depth: 0.04, radius: 0.01, segments: 1 }), translate(k * 0.18, roofY + 0.04, 0.46));
+  for (let k = -2; k <= 2; k++) amberB.add(roundedBoxSource({ width: 0.07, height: 0.03, depth: 0.04, radius: 0.01, segments: boxSeg(1) }), translate(k * 0.18, roofY + 0.04, 0.46));
   const amber = amberB.build("service-truck-amber");
 
   // ---------------------------------------------------------------- bed equipment
   const plateB = new MeshBuilder();
   // Crossover toolbox spanning the rails behind the cab, and a long side box on the right rail.
-  plateB.add(roundedBoxSource({ width: 2.0, height: 0.46, depth: 0.52, radius: 0.025, segments: 2 }), translate(0, railY + 0.23, bedFrontZ - 0.34));
-  plateB.add(roundedBoxSource({ width: 0.5, height: 0.44, depth: 1.62, radius: 0.025, segments: 2 }), translate(0.73, railY + 0.22, tailZ + 1.05));
-  plateB.add(roundedBoxSource({ width: 0.42, height: 0.36, depth: 1.0, radius: 0.025, segments: 2 }), translate(-0.76, floorY + 0.18, tailZ + 0.62));
+  plateB.add(roundedBoxSource({ width: 2.0, height: 0.46, depth: 0.52, radius: 0.025, segments: boxSeg(2) }), translate(0, railY + 0.23, bedFrontZ - 0.34));
+  plateB.add(roundedBoxSource({ width: 0.5, height: 0.44, depth: 1.62, radius: 0.025, segments: boxSeg(2) }), translate(0.73, railY + 0.22, tailZ + 1.05));
+  plateB.add(roundedBoxSource({ width: 0.42, height: 0.36, depth: 1.0, radius: 0.025, segments: boxSeg(2) }), translate(-0.76, floorY + 0.18, tailZ + 0.62));
   const diamondPlate = plateB.build("service-truck-diamond-plate");
 
   const redB = new MeshBuilder();
   // Tyre-service crane: post at the bed's front-left, boom swung aft, and the compressor/hose reel.
-  redB.add(cylinderGeometrySource({ radiusTop: 0.07, radiusBottom: 0.08, height: 1.25, radialSegments: 10, capped: true }), translate(-0.7, floorY + 0.63, bedFrontZ - 0.75));
-  const boom = tubeBetween([-0.7, floorY + 1.22, bedFrontZ - 0.75], [-0.38, floorY + 1.02, tailZ + 0.7], 0.055, 8);
+  redB.add(cylinderGeometrySource({ radiusTop: 0.07, radiusBottom: 0.08, height: 1.25, radialSegments: seg(10), capped: true }), translate(-0.7, floorY + 0.63, bedFrontZ - 0.75));
+  const boom = tubeBetween([-0.7, floorY + 1.22, bedFrontZ - 0.75], [-0.38, floorY + 1.02, tailZ + 0.7], 0.055, seg(8));
   redB.add(boom.source, boom.transform);
-  redB.add(cylinderGeometrySource({ radiusTop: 0.27, radiusBottom: 0.27, height: 0.42, radialSegments: 18, capped: true }), chain(rotateZ(Math.PI / 2), translate(-0.2, floorY + 0.3, bedFrontZ - 0.95)));
-  redB.add(roundedBoxSource({ width: 0.5, height: 0.42, depth: 0.5, radius: 0.04, segments: 2 }), translate(0.15, floorY + 0.21, tailZ + 0.55));
+  redB.add(cylinderGeometrySource({ radiusTop: 0.27, radiusBottom: 0.27, height: 0.42, radialSegments: seg(18), capped: true }), chain(rotateZ(Math.PI / 2), translate(-0.2, floorY + 0.3, bedFrontZ - 0.95)));
+  redB.add(roundedBoxSource({ width: 0.5, height: 0.42, depth: 0.5, radius: 0.04, segments: boxSeg(2) }), translate(0.15, floorY + 0.21, tailZ + 0.55));
   const equipmentRed = redB.build("service-truck-red-equipment");
 
   const rackB = new MeshBuilder();
   const tube = (a: readonly [number, number, number], b: readonly [number, number, number], r: number): void => {
-    const t = tubeBetween(a, b, r, 8);
+    const t = tubeBetween(a, b, r, seg(8));
     rackB.add(t.source, t.transform);
   };
   const rackZ = bedFrontZ - 0.62;
@@ -299,14 +317,14 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
   for (const s of [-1, 1]) tube([s * 0.88, railY + 0.46, rackZ], [s * 0.88, rackTop, rackZ], 0.035);
   tube([-0.88, rackTop, rackZ], [0.88, rackTop, rackZ], 0.035);
   for (let k = -2; k <= 2; k++) tube([k * 0.32, railY + 0.46, rackZ], [k * 0.32, rackTop, rackZ], 0.016);
-  for (const s of [-1, 1]) rackB.add(roundedBoxSource({ width: 0.16, height: 0.1, depth: 0.08, radius: 0.02, segments: 2 }), translate(s * 0.5, rackTop + 0.08, rackZ));
+  for (const s of [-1, 1]) rackB.add(roundedBoxSource({ width: 0.16, height: 0.1, depth: 0.08, radius: 0.02, segments: boxSeg(2) }), translate(s * 0.5, rackTop + 0.08, rackZ));
   // Hose drop from the boom and a jack handle along the floor.
   tube([-0.38, floorY + 1.02, tailZ + 0.7], [-0.38, floorY + 0.55, tailZ + 0.7], 0.012);
   tube([0.0, floorY + 0.06, tailZ + 1.6], [0.45, floorY + 0.06, tailZ + 0.2], 0.025);
   const rack = rackB.build("service-truck-rack");
 
   const domeB = new MeshBuilder();
-  domeB.add(sphereGeometrySource({ radius: 1, widthSegments: 14, heightSegments: 7, thetaLength: Math.PI / 2 }), chain(scaleBy(0.17, 0.12, 0.17), translate(0, roofY + 0.03, cabRearZ + 0.3)));
+  domeB.add(sphereGeometrySource({ radius: 1, widthSegments: seg(14), heightSegments: seg(7), thetaLength: Math.PI / 2 }), chain(scaleBy(0.17, 0.12, 0.17), translate(0, roofY + 0.03, cabRearZ + 0.3)));
   const dome = domeB.build("service-truck-dome");
 
   const linerB = new MeshBuilder();
@@ -324,7 +342,7 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
   const decalBottom = (z: number): number => archBottom(z) + (z < bedFrontZ ? 0.04 : 0.08);
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
   const columns: number[] = [];
-  for (let z = zMin; z < zMax; z += 0.04) columns.push(z);
+  for (let z = zMin; z < zMax; z += 0.04 / q) columns.push(z);
   columns.push(zMax);
   for (const side of [1, -1]) {
     const x = side * (half + 0.004);
@@ -355,21 +373,21 @@ export function buildServiceTruckSources(spec: ServiceTruckSpec): ServiceTruckSo
   };
 
   // ---------------------------------------------------------------- wheel (axle +X, outboard +X)
-  const tyre = revolveSource(tyreProfile(R, wheelWidth / 2), { segments: 32, uRepeat: 30, label: "service-truck-tyre" });
+  const tyre = revolveSource(tyreProfile(R, wheelWidth / 2), { segments: seg(32), uRepeat: 30, label: "service-truck-tyre" });
   const rimR = R * 0.62;
   const rimB = new MeshBuilder();
-  rimB.add(revolveSource([{ radius: rimR * 0.95, along: -0.12 }, { radius: rimR, along: -0.1 }, { radius: rimR, along: 0.12 }, { radius: rimR * 0.96, along: 0.13 }], { segments: 28 }));
-  rimB.add(revolveSource([{ radius: 0, along: 0.11 }, { radius: 0.09, along: 0.11 }, { radius: 0.1, along: 0.09 }, { radius: rimR * 0.88, along: 0.06 }, { radius: rimR * 0.95, along: 0.11 }], { segments: 28 }));
+  rimB.add(revolveSource([{ radius: rimR * 0.95, along: -0.12 }, { radius: rimR, along: -0.1 }, { radius: rimR, along: 0.12 }, { radius: rimR * 0.96, along: 0.13 }], { segments: seg(28) }));
+  rimB.add(revolveSource([{ radius: 0, along: 0.11 }, { radius: 0.09, along: 0.11 }, { radius: 0.1, along: 0.09 }, { radius: rimR * 0.88, along: 0.06 }, { radius: rimR * 0.95, along: 0.11 }], { segments: seg(28) }));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    rimB.add(roundedBoxSource({ width: 0.04, height: rimR * 0.7, depth: 0.08, radius: 0.015, segments: 2 }), chain(translate(0.1, rimR * 0.5, 0), rotateX(a)));
+    rimB.add(roundedBoxSource({ width: 0.04, height: rimR * 0.7, depth: 0.08, radius: 0.015, segments: boxSeg(2) }), chain(translate(0.1, rimR * 0.5, 0), rotateX(a)));
   }
   const rim = rimB.build("service-truck-rim");
   const lugB = new MeshBuilder();
-  lugB.add(revolveSource([{ radius: 0, along: 0.135 }, { radius: 0.06, along: 0.133 }, { radius: 0.07, along: 0.115 }], { segments: 16 }));
+  lugB.add(revolveSource([{ radius: 0, along: 0.135 }, { radius: 0.06, along: 0.133 }, { radius: 0.07, along: 0.115 }], { segments: seg(16) }));
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    lugB.add(cylinderGeometrySource({ radiusTop: 0.013, radiusBottom: 0.014, height: 0.03, radialSegments: 6, capped: true }), chain(rotateZ(-Math.PI / 2), translate(0.12, 0.085, 0), rotateX(a)));
+    lugB.add(cylinderGeometrySource({ radiusTop: 0.013, radiusBottom: 0.014, height: 0.03, radialSegments: seg(6), capped: true }), chain(rotateZ(-Math.PI / 2), translate(0.12, 0.085, 0), rotateX(a)));
   }
   const lugs = lugB.build("service-truck-lugs");
 

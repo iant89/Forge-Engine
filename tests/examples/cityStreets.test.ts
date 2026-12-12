@@ -402,6 +402,20 @@ group("City vehicles — geometry and the truck model", () => {
     }
   });
 
+  test("the default truck carries 3.5× the triangles of the detail-1 build", () => {
+    const cfg = serviceTruckConfig();
+    const spec = { wheelbase: cfg.wheelbase, track: cfg.track, wheelRadius: cfg.wheelRadius, hubDrop: 0.25, cgToFront: cfg.cgToFront };
+    const count = (detail?: number): number => {
+      const t = buildServiceTruckSources(detail === undefined ? spec : { ...spec, detail });
+      const tris = (src: { indices?: ArrayLike<number> | null }): number => src.indices!.length / 3;
+      const body = Object.values(t.body).reduce((n, src) => n + tris(src), 0) + tris(t.decal);
+      return body + 4 * (tris(t.wheel.tyre) + tris(t.wheel.rim) + tris(t.wheel.lugs));
+    };
+    const base = count(1);
+    const ratio = count() / base;
+    assert.ok(ratio > 3.4 && ratio < 3.6, `default detail is ${ratio.toFixed(2)}× the detail-1 build (${base} triangles)`);
+  });
+
   test("every traffic car kind builds", () => {
     for (const kind of [0, 1, 2, 3] as const) {
       const c = buildCarSources(kind);
