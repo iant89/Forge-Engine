@@ -683,7 +683,7 @@ export function asphaltPixels(size = 128): Uint8Array {
     for (let x = 0; x < size; x++) {
       const n = noiseAt(x, y, 7);
       const coarse = noiseAt(x >> 3, y >> 3, 3) * 0.5 + noiseAt((x >> 4) % (size >> 4), (y >> 4) % (size >> 4), 5) * 0.5;
-      let v = 58 + coarse * 16 + (n - 0.5) * 22;
+      let v = 82 + coarse * 18 + (n - 0.5) * 24;
       if (n > 0.985) v += 40;
       const i = (y * size + x) * 4;
       px[i] = v; px[i + 1] = v; px[i + 2] = v + 3; px[i + 3] = 255;

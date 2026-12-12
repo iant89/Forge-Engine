@@ -619,13 +619,29 @@ export function buildCityDriveScene(engine: Engine, options: CitySceneOptions = 
   sun.castShadow = true;
   sun.cascades = scene.settings.shadow.cascades;
   scene.world.addComponent(sunEntity.id, sun);
-  // Late-afternoon summer sun, 39°N: long shadows down the east-west streets.
+  // Early-afternoon summer sun, 39°N (~67° up): high enough to clear the facades and light the
+  // streets, low enough from the south-west to keep readable shadows under cars and trees.
   const cycle = new DayNightCycle({
-    name: "dayNight", latitude: 39, dayOfYear: 172, timeOfDay: 16.6, timeScale: 0, sun,
-    sunIntensity: 5.4, ambientScale: 0.8, driveAmbient: true, driveFog: true, driveSky: true,
+    name: "dayNight", latitude: 39, dayOfYear: 172, timeOfDay: 13.4, timeScale: 0, sun,
+    sunIntensity: 5.4, ambientScale: 1, driveAmbient: false, driveFog: true, driveSky: true,
   });
   scene.add(cycle);
   cycle.apply();
+  // The atmosphere's ambient is open-sky irradiance: deep blue. Between buildings half the
+  // hemisphere is sunlit concrete and asphalt, so the fill is set once (the clock is stopped) as the
+  // sky term blended with a warm-grey bounce of equal luminance. Shaded paint then reads as paint,
+  // not blue-grey.
+  {
+    const sky = cycle.ambient;
+    const lum = 0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b;
+    const BOUNCE = 0.45;
+    scene.settings.ambientColor.set(
+      sky.r * (1 - BOUNCE) + lum * 1.08 * BOUNCE,
+      sky.g * (1 - BOUNCE) + lum * 1.0 * BOUNCE,
+      sky.b * (1 - BOUNCE) + lum * 0.9 * BOUNCE,
+    );
+    scene.settings.ambientIntensity = 1.35;
+  }
 
   // ------------------------------------------------------------------ camera
   const cameraEntity = scene.createTransformedEntity("camera", new Vec3(startPose.x, 4, startPose.z - 9));

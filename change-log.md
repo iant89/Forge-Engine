@@ -31523,6 +31523,54 @@ JSON array below; agents maintain it by hand until then.
     "file": "change-log.md",
     "what": "Entries for the City Streets demo and truck detail change.",
     "why": "Change history"
+  },
+  {
+    "id": "2534",
+    "date": "2026-12-12T01:00:00Z",
+    "type": "change",
+    "pr": null,
+    "branch": "claude/gallant-franklin-3w7awn",
+    "model": "Claude Opus",
+    "modelVersion": "5.5",
+    "file": "examples/src/scenes/cityDriveScene.ts",
+    "what": "Sun moved to 13:24 (~67 deg); ambient no longer driven by the cycle but set once as sky blended with a warm-grey city bounce, intensity 1.35.",
+    "why": "Truck and streets sat in blue-grey building shadow"
+  },
+  {
+    "id": "2535",
+    "date": "2026-12-12T01:00:00Z",
+    "type": "change",
+    "pr": null,
+    "branch": "claude/gallant-franklin-3w7awn",
+    "model": "Claude Opus",
+    "modelVersion": "5.5",
+    "file": "examples/src/scenes/cityLayout.ts",
+    "what": "Asphalt texture base raised from 58 to 82 (sRGB).",
+    "why": "Road albedo was ~0.04 linear and rendered near black"
+  },
+  {
+    "id": "2536",
+    "date": "2026-12-12T01:00:00Z",
+    "type": "change",
+    "pr": null,
+    "branch": "claude/gallant-franklin-3w7awn",
+    "model": "Claude Opus",
+    "modelVersion": "5.5",
+    "file": "mnemosyne.md",
+    "what": "Lesson: open-sky ambient in street canyons, sun height, asphalt albedo.",
+    "why": "Lessons for the next agent"
+  },
+  {
+    "id": "2537",
+    "date": "2026-12-12T01:00:00Z",
+    "type": "change",
+    "pr": null,
+    "branch": "claude/gallant-franklin-3w7awn",
+    "model": "Claude Opus",
+    "modelVersion": "5.5",
+    "file": "change-log.md",
+    "what": "Entries for the City Streets lighting fix.",
+    "why": "Change history"
   }
 ]
 ```

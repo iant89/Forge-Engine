@@ -3228,3 +3228,7 @@ made by `tools/bake-mola-atlas.mjs` from the 2.1 GB USGS 463 m GeoTIFF — not r
   (`seg`); `TRUCK_DETAIL = 2.75` gives 3.51× (29,176 → 102,450 tris). A test pins the ratio.
 - Browser screenshots: SwiftShader at 2× DPR times out on this scene; 1400×840 at 1× with a 180 s timeout works. Editing
   a file mid-run triggers a Vite reload and "Execution context was destroyed".
+- Lighting (City Streets): `DayNightCycle` ambient is open-sky irradiance (≈ 0.11, 0.21, 0.40 at midday), so in a street
+  canyon everything in shadow turns blue-grey. `cityDriveScene.ts` stops the cycle driving ambient and sets it once as
+  sky blended 45 % with a warm-grey bounce of equal luminance. A 16:36 sun (31° up) put most streets in building
+  shadow; 13:24 (≈ 67°) lights them. Asphalt albedo was ≈ 0.04 linear (texel 58); 82 (≈ 0.08) reads as asphalt.
